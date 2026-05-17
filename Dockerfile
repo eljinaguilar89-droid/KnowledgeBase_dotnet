@@ -8,7 +8,7 @@ COPY src ./src
 RUN npm run build
 
 # ─── Stage 2: Build .NET backend ─────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS backend-build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS backend-build
 WORKDIR /src
 COPY KnowledgeBaseApi/KnowledgeBaseApi.csproj ./KnowledgeBaseApi/
 # Restore packages (add Npgsql here if needed)
@@ -24,7 +24,7 @@ RUN dotnet publish KnowledgeBaseApi/KnowledgeBaseApi.csproj \
     -c Release -o /app/publish
 
 # ─── Stage 3: Runtime image ──────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=backend-build /app/publish .
 # Copy built React SPA into wwwroot so .NET serves it as static files

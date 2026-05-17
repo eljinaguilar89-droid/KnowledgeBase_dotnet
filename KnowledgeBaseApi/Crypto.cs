@@ -38,12 +38,30 @@ public static class PasswordHasher
         try
         {
             var parts = storedHash.Split(':');
-            if (parts.Length != 3) return false;
+            // Two supported formats:
+            // 1) "pbkdf2:iterations:salt.separator.hash"  (intended)
+            // 2) "pbkdf2:iterations:salt:hash"            (existing accidental format)
+            if (parts.Length < 3) return false;
             var iterations = int.Parse(parts[1]);
-            var combined = parts[2].Split(Separator);
-            if (combined.Length != 2) return false;
-            var salt = Convert.FromBase64String(combined[0]);
-            var expectedHash = Convert.FromBase64String(combined[1]);
+
+            byte[] salt;
+            byte[] expectedHash;
+
+            if (parts.Length == 3)
+            {
+                var combined = parts[2].Split(Separator);
+                if (combined.Length != 2) return false;
+                salt = Convert.FromBase64String(combined[0]);
+                expectedHash = Convert.FromBase64String(combined[1]);
+            }
+            else
+            {
+                // Handle legacy case where salt and hash were separated by ':' producing 4 parts
+                // Join any trailing parts as the hash if there are more than 4 parts (defensive).
+                salt = Convert.FromBase64String(parts[2]);
+                var hashPart = string.Join(':', parts.Skip(3));
+                expectedHash = Convert.FromBase64String(hashPart);
+            }
             var actualHash = Rfc2898DeriveBytes.Pbkdf2(
                 Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA512, HashSize);
             return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
