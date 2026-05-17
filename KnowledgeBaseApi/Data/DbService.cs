@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using KnowledgeBaseApi.Models;
+using KnowledgeBaseApi.Services;
 
 namespace KnowledgeBaseApi.Data;
 
@@ -13,6 +14,8 @@ public class DbService
 {
     private readonly string? _connectionString;
     public bool HasDatabase => !string.IsNullOrEmpty(_connectionString);
+    private readonly S3Storage? _s3Storage;
+    public bool HasS3 => _s3Storage != null;
 
     // In-memory stores (used when no DATABASE_URL)
     private readonly List<Article> _articles = new(MockData.Articles.Select(a => a.Clone()));
@@ -31,6 +34,17 @@ public class DbService
             _connectionString = Environment.GetEnvironmentVariable("DATABASE_URL");
         if (string.IsNullOrWhiteSpace(_connectionString))
             _connectionString = null;
+
+        // Optional AWS S3 configuration for attachments
+        var s3Bucket = config["Aws:S3Bucket"] ?? Environment.GetEnvironmentVariable("AWS_S3_BUCKET");
+        if (!string.IsNullOrEmpty(s3Bucket))
+        {
+            var s3Region = config["Aws:S3Region"] ?? Environment.GetEnvironmentVariable("AWS_S3_REGION");
+            var s3Prefix = config["Aws:S3Prefix"] ?? Environment.GetEnvironmentVariable("AWS_S3_PREFIX");
+            var awsKey = Environment.GetEnvironmentVariable("AWS_ACCESS_KEY_ID");
+            var awsSecret = Environment.GetEnvironmentVariable("AWS_SECRET_ACCESS_KEY");
+            _s3Storage = new S3Storage(s3Bucket, s3Region, s3Prefix, awsKey, awsSecret);
+        }
     }
 
     private DbConnection GetConn()
@@ -184,11 +198,22 @@ public class DbService
     {
         if (!HasDatabase)
         {
+            string newId;
             lock (_articles)
             {
                 var ids = _articles.Select(x => x.Id).ToHashSet();
                 int c = 1; while (ids.Contains(c.ToString())) c++;
-                a.Id = c.ToString();
+                newId = c.ToString();
+                a.Id = newId;
+            }
+
+            if (_s3Storage != null && !string.IsNullOrEmpty(a.AttachmentData) && !a.AttachmentData.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                a.AttachmentData = await _s3Storage.UploadBase64Async(a.AttachmentData, $"{a.Id}-{(a.AttachmentName ?? "attachment")}");
+            }
+
+            lock (_articles)
+            {
                 _articles.Insert(0, a);
             }
             return a;
@@ -208,11 +233,18 @@ public class DbService
     {
         if (!HasDatabase)
         {
+            var ix = _articles.FindIndex(x => x.Id == id);
+            if (ix < 0) return null;
+            var e = _articles[ix];
+
+            string? newAttachmentData = patch.AttachmentData;
+            if (newAttachmentData != null && _s3Storage != null && !newAttachmentData.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                newAttachmentData = await _s3Storage.UploadBase64Async(newAttachmentData, $"{id}-{(patch.AttachmentName ?? e.AttachmentName ?? "attachment")}");
+            }
+
             lock (_articles)
             {
-                var ix = _articles.FindIndex(x => x.Id == id);
-                if (ix < 0) return null;
-                var e = _articles[ix];
                 if (!string.IsNullOrEmpty(patch.Title)) e.Title = patch.Title;
                 if (!string.IsNullOrEmpty(patch.Excerpt)) e.Excerpt = patch.Excerpt;
                 if (patch.Content != null) e.Content = patch.Content;
@@ -226,10 +258,10 @@ public class DbService
                 if (!string.IsNullOrEmpty(patch.Status)) e.Status = patch.Status;
                 if (!string.IsNullOrEmpty(patch.AccessLevel)) e.AccessLevel = patch.AccessLevel;
                 if (patch.AttachmentName != null) e.AttachmentName = patch.AttachmentName;
-                if (patch.AttachmentData != null) e.AttachmentData = patch.AttachmentData;
+                if (newAttachmentData != null) e.AttachmentData = newAttachmentData;
                 if (patch.Attachments != null) e.Attachments = patch.Attachments;
-                return e;
             }
+            return e;
         }
         using var conn = GetConn(); await conn.OpenAsync();
         using var cmd = conn.CreateCommand();
@@ -256,6 +288,11 @@ public class DbService
         AddParam(cmd,"@Category",patch.Category??""); AddParam(cmd,"@CategoryColor",patch.CategoryColor??"");
         AddParam(cmd,"@CategoryIcon",patch.CategoryIcon); AddParam(cmd,"@Badge",patch.Badge);
         AddParam(cmd,"@Status",patch.Status??""); AddParam(cmd,"@AccessLevel",patch.AccessLevel??"");
+        // If S3 is configured and the patch contains a base64 attachment, upload it and store the public URL
+        if (patch.AttachmentData != null && _s3Storage != null && !patch.AttachmentData.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        {
+            patch.AttachmentData = await _s3Storage.UploadBase64Async(patch.AttachmentData, $"{id}-{(patch.AttachmentName ?? "attachment")}");
+        }
         AddParam(cmd,"@AttachmentName",patch.AttachmentName); AddParam(cmd,"@AttachmentData",patch.AttachmentData);
         AddParam(cmd,"@Attachments",patch.Attachments); AddParam(cmd,"@Id",id);
         await cmd.ExecuteNonQueryAsync();
@@ -280,8 +317,14 @@ public class DbService
         return await SelectArticlesAsync(conn, "WHERE status='Published' ORDER BY created_at DESC");
     }
 
-    private static async Task InsertArticleAsync(DbConnection conn, Article a)
+    private async Task InsertArticleAsync(DbConnection conn, Article a)
     {
+        // If S3 is configured and attachment data is present as base64, upload it and replace with the public URL
+        if (_s3Storage != null && !string.IsNullOrEmpty(a.AttachmentData) && !a.AttachmentData.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        {
+            a.AttachmentData = await _s3Storage.UploadBase64Async(a.AttachmentData, $"{a.Id}-{(a.AttachmentName ?? "attachment")}");
+        }
+
         using var cmd = conn.CreateCommand();
         cmd.CommandText = @"INSERT INTO articles (id,title,excerpt,content,author,date,views,category,category_color,category_icon,badge,status,access_level,attachment_name,attachment_data,attachments)
             VALUES (@Id,@Title,@Excerpt,@Content,@Author,@Date,@Views,@Category,@CategoryColor,@CategoryIcon,@Badge,@Status,@AccessLevel,@AttachmentName,@AttachmentData,@Attachments)

@@ -7,9 +7,13 @@ services:
       dockerfile: Dockerfile
     ports:
       - "3000:3000"
+    env_file:
+      - .env.local
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
       - DATABASE_URL=Host=db;Port=5432;Database=app_db;Username=postgres;Password=postgres
+      # Optional: AWS S3 variables are provided via the env_file (.env.local).
+      # They are intentionally omitted here so docker-compose will load them from .env.local.
     depends_on:
       db:
         condition: service_healthy
