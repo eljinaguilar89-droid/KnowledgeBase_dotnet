@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>KnowledgeBaseApi</RootNamespace>
+    <!-- 
+      For PostgreSQL support, add these packages after dotnet restore:
+        BCrypt.Net-Next  4.0.3
+        Npgsql           8.0.6
+      And set DATABASE_URL environment variable.
+      Without DATABASE_URL the app runs fully in-memory (no packages needed).
+    -->
+  </PropertyGroup>
+
+</Project>
