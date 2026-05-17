@@ -30,19 +30,21 @@ export const DashboardView = ({
 }: any) => {
   const { user } = useAuth();
   
-  const totalArticles = allArticles.length;
-  const recentArticles = allArticles.filter((a: any) => {
-    if (a.createdAt) {
-      const date = new Date(a.createdAt);
-      const now = new Date();
-      return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
-    } else if (a.date) {
-      const str = a.date.toLowerCase();
-      if (str.match(/^[1-9]\s*m\s*ago/) || str.includes("y ago")) return false; 
-      return true;
-    }
-    return false;
-  }).length;
+  const totalArticles = allArticles.filter((a: any) => (a.status ?? "").toLowerCase() === "published").length;
+  const recentArticles = allArticles
+    .filter((a: any) => (a.status ?? "").toLowerCase() === "published")
+    .filter((a: any) => {
+      if (a.createdAt) {
+        const date = new Date(a.createdAt);
+        const now = new Date();
+        return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+      } else if (a.date) {
+        const str = a.date.toLowerCase();
+        if (str.match(/^[1-9]\s*m\s*ago/) || str.includes("y ago")) return false;
+        return true;
+      }
+      return false;
+    }).length;
   
   const pendingForUserArticles = allArticles.filter((a: any) => {
     if (a.status !== "Pending" || a.author === user?.name) return false;
