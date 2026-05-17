@@ -151,4 +151,3 @@ docker compose exec app printenv AWS_S3_BUCKET AWS_S3_REGION AWS_S3_PREFIX
 - Frontend entry: `src/main.tsx` and `src/App.tsx`
 
 ---
-If you want, I can run the upload test and show the article that references S3, or change uploads to use private objects + presigned URLs. Tell me which.
